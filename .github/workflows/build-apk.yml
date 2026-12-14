@@ -385,7 +385,9 @@ jobs:
           ABYAAAAAAAAAAAAAAKSB/lkAAHRlc3RzL3Rlc3QtcnVudGltZS5janNQSwUGAAAAABIAEgAXBQAALWcAAAAA
           LEVELUP_PAYLOAD
           echo '33f94cdf21ff07001c2d35dea50c97e8b5c5bd634e0a9da07cb5e4883b16cde4  /tmp/levelup-source.zip' | sha256sum -c -
-          unzip -q /tmp/levelup-source.zip -x '.github/workflows/*'
+          unzip -oq /tmp/levelup-source.zip -x '.github/workflows/*'
+      - name: Integrate Training Arena
+        run: python3 integrate-training.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -397,15 +399,34 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Run logic regression tests
-        run: node tests/test-runtime.cjs
+        run: |
+          cat >> tests/test-runtime.cjs <<'TRAINING_TESTS'
+
+          check('Training logs, rejects invalid values, awards once and persists',()=>{
+            const t=app();t.onboard('Gym');t.nav('Training');assert.match(t.html(),/Bench press/);
+            t.el('trainingexercise').value='0';t.el('trainingkg').value='-2';t.el('trainingreps').value='8';t.submit('trainingset');
+            assert.equal(t.state().training?.days?.['2026-12-11']?.sets?.length??0,0);
+            t.el('trainingkg').value='20';t.submit('trainingset');
+            assert.equal(Object.values(t.state().training.days)[0].sets[0].kg,20);
+            t.click('train-finish');t.click('train-finish');t.click('toggle','workout');
+            assert.equal(Object.values(t.state().log)[0].workout.xp,50);
+            assert.equal(Object.keys(Object.values(t.state().log)[0]).length,1);
+            const re=t.reload();re.nav('Training');assert.match(re.html(),/Workout saved/);
+          });
+          check('Training split and custom exercise',()=>{
+            const t=app();t.onboard('Gym');t.nav('Training');t.el('trainingselect').value='PPL / Pull';t.submit('trainingplan');assert.match(t.html(),/Lat pulldown/);
+            t.el('trainingselect').value='Custom';t.submit('trainingplan');t.el('trainingname').value='My exercise';t.submit('trainingcustom');assert.match(t.html(),/My exercise/);
+          });
+          TRAINING_TESTS
+          node tests/test-runtime.cjs
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify and name APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk LevelUp-v0.2.1-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose LevelUp-v0.2.1-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk LevelUp-v0.3.0-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose LevelUp-v0.3.0-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: LevelUp-Android-APK
-          path: LevelUp-v0.2.1-debug.apk
+          path: LevelUp-v0.3.0-debug.apk
           if-no-files-found: error
